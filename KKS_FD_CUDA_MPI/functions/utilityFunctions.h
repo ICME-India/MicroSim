@@ -29,7 +29,7 @@ void populate_thetaij_matrix(double **Mat, char *tmpstr, long NUMPHASES);
 void populate_thetai_matrix(double *Mat, char *tmpstr, long NUMPHASES);
 void populate_diffusivity_matrix(double ***Mat, char *tmpstr, long NUMCOMPONENTS);
 void populate_A_matrix(double ***Mat, char *tmpstr, long NUMCOMPONENTS);
-void populate_thermodynamic_matrix(double ***Mat, char *tmpstr, long NUMCOMPONENTS);
+void populate_thermodynamic_matrix(double ***Mat, char *tmpstr, long NUMCOMPONENTS, long NUMPHASES);
 void populate_string_array(char **string, char *tmpstr, long size);
 void populate_rotation_matrix(double ****Mat, double ****Mat_Inv, char *tmpstr);
 void populate_symmetric_tensor(symmetric_tensor *Mat, char *tmpstr, long NUMPHASES);

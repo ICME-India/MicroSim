@@ -166,6 +166,57 @@ void __computeDrivingForce_02__(double **phi, double **comp,
     }
 }
 
+
+/*
+ * Isothermal curvature-driven grain growth.
+ *
+ * Bulk chemical driving force is excluded.
+ * The gradient contribution is evaluated separately by updatePhi().
+ */
+__global__
+void __computeDrivingForce_GrainGrowth__(
+    double **phi,
+    double **dfdphi,
+    double *theta_i,
+    double *theta_ij,
+    double *theta_ijk,
+    long NUMPHASES,
+    long DIMENSION,
+    long sizeX,
+    long sizeY,
+    long sizeZ,
+    long xStep,
+    long yStep,
+    long padding)
+{
+    long i = threadIdx.x + blockIdx.x * blockDim.x;
+    long j = threadIdx.y + blockIdx.y * blockDim.y;
+    long k = threadIdx.z + blockIdx.z * blockDim.z;
+
+    if (i >= padding && i < sizeX-padding &&
+        ((DIMENSION >= 2 && j >= padding && j < sizeY-padding) ||
+         (DIMENSION == 1 && j == 0)) &&
+        ((DIMENSION == 3 && k >= padding && k < sizeZ-padding) ||
+         (DIMENSION < 3 && k == 0)))
+    {
+        long idx = i*xStep + j*yStep + k;
+
+        for (long phase = 0; phase < NUMPHASES; phase++)
+        {
+            dfdphi[phase][idx] =
+                calcDoubleWellDerivative(
+                    phi,
+                    phase,
+                    theta_i,
+                    theta_ij,
+                    theta_ijk,
+                    idx,
+                    NUMPHASES
+                );
+        }
+    }
+}
+
 void computeDrivingForce_Chemical(double **phi, double **comp,
                                   double **dfdphi,
                                   double **phaseComp, double **mu,
@@ -173,6 +224,36 @@ void computeDrivingForce_Chemical(double **phi, double **comp,
                                   simParameters* simParams, subdomainInfo* subdomain,
                                   dim3 gridSize, dim3 blockSize)
 {
+
+    if (simControls->GRAIN_GROWTH)
+    {
+        if (simControls->ELASTICITY)
+        {
+            fprintf(stderr,
+                    "Grain-growth benchmark requires ELASTICITY = 0\n");
+            MPI_Abort(MPI_COMM_WORLD, 1);
+        }
+
+        __computeDrivingForce_GrainGrowth__<<<gridSize, blockSize>>>(
+            phi,
+            dfdphi,
+            simParams->theta_i_dev,
+            simParams->theta_ij_dev,
+            simParams->theta_ijk_dev,
+            simDomain->numPhases,
+            simDomain->DIMENSION,
+            subdomain->sizeX,
+            subdomain->sizeY,
+            subdomain->sizeZ,
+            subdomain->xStep,
+            subdomain->yStep,
+            subdomain->padding
+        );
+
+        return;
+    }
+
+
 
     if (simControls->FUNCTION_F == 1 || simControls->FUNCTION_F == 3  || simControls->FUNCTION_F == 4)
     {

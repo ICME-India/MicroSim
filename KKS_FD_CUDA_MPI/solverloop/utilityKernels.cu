@@ -56,9 +56,9 @@ void printStats(double **phi, double **comp,
                 double **phiNew, double **compNew,
                 double *maxerr, double *maxVal, double *minVal,
                 domainInfo simDomain, subdomainInfo subdomain,
-                dim3 gridSize, dim3 blockSize)
+                dim3 gridSize, dim3 blockSize, int grainGrowth)
 {
-    long i, j = 0;
+    long i, j = grainGrowth ? simDomain.numComponents-1 : 0;
 
     void    *t_storage = NULL;
     size_t  t_storage_bytes = 0;
@@ -77,7 +77,9 @@ void printStats(double **phi, double **comp,
     checkCudaErrors(cub::DeviceReduce::Sum(t_storage, t_storage_bytes, phiNew[1], temp, subdomain.numCompCells));
     checkCudaErrors(cudaMalloc((void**)&t_storage, t_storage_bytes));
 
-    // Get all stats for compositions
+    if (!grainGrowth)
+    {
+// Get all stats for compositions
     for (i = 0; i < simDomain.numComponents-1; i++)
     {
         checkCudaErrors(cub::DeviceReduce::Max(t_storage, t_storage_bytes, compNew[i], temp, subdomain.numCompCells));
@@ -92,6 +94,8 @@ void printStats(double **phi, double **comp,
 
         j++;
     }
+
+        }
 
     // Get all stats for phi
     for (i = 0; i < simDomain.numPhases; i++)

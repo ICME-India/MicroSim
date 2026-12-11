@@ -21,7 +21,7 @@ void printStats(double **phi, double **comp,
                 double **phiNew, double **compNew,
                 double *maxerr, double *maxVal, double *minVal,
                 domainInfo simDomain, subdomainInfo subdomain,
-                dim3 gridSize, dim3 blockSize);
+                dim3 gridSize, dim3 blockSize, int grainGrowth);
 
 void resetArray(double **arr, long numArr,
                 long DIMENSION,

@@ -242,14 +242,77 @@ void moveParamsToGPU(domainInfo *simDomain, controls *simControls, simParameters
     }
 
     // Calculate phase-field mobility
-    calculateTau(simDomain, simControls, simParams);
+    if (simControls->GRAIN_GROWTH)
+    {
+        for (long a = 0; a < simDomain->numPhases; a++)
+        {
+            for (long b = 0; b < simDomain->numPhases; b++)
+            {
+                if (a == b)
+                {
+                    simParams->relax_coeff_host[a][b] = 0.0;
+                    continue;
+                }
+
+                double tau = simParams->Tau_host[a][b];
+
+                if (!isfinite(tau) || tau <= 0.0)
+                {
+                    fprintf(stderr,
+                            "Invalid grain-growth Tau[%ld][%ld] = %g\n",
+                            a, b, tau);
+                    MPI_Abort(MPI_COMM_WORLD, 1);
+                }
+
+                simParams->relax_coeff_host[a][b] = 1.0/tau;
+            }
+        }
+    }
+    else
+    {
+        calculateTau(simDomain, simControls, simParams);
+    }
+
+    // Grain growth does not use bulk thermodynamic coefficients.
+    // Initialize their allocated device buffers without reading host data.
+    if (simControls->GRAIN_GROWTH)
+    {
+        const size_t np = (size_t)simDomain->numPhases;
+        const size_t nc = (size_t)(simDomain->numComponents - 1);
+
+        cudaError_t err;
+
+        #define GG_ZERO(ptr, bytes) do { \
+            err = cudaMemset((ptr), 0, (bytes)); \
+            if (err != cudaSuccess) { \
+                fprintf(stderr, \
+                        "Grain-growth GPU initialization failed: %s\\n", \
+                        cudaGetErrorString(err)); \
+                MPI_Abort(MPI_COMM_WORLD, 1); \
+            } \
+        } while (0)
+
+        GG_ZERO(simDomain->thermo_phase_dev, sizeof(long) * np);
+        GG_ZERO(simParams->F0_C_dev, sizeof(double) * np);
+        GG_ZERO(simParams->F0_B_dev, sizeof(double) * np * nc);
+        GG_ZERO(simParams->F0_A_dev, sizeof(double) * np * nc * nc);
+        GG_ZERO(simParams->ceq_dev, sizeof(double) * np * np * nc);
+
+        #undef GG_ZERO
+    }
 
     // Move to GPU
+    if (!simControls->GRAIN_GROWTH)
+    {
     cudaMemcpy(simDomain->thermo_phase_dev, simDomain->thermo_phase_host, sizeof(long)*simDomain->numPhases, cudaMemcpyHostToDevice);
+    }
 
     for (int i = 0; i < simDomain->numPhases; i++)
     {
+        if (!simControls->GRAIN_GROWTH)
+        {
         cudaMemcpy(&simParams->F0_C_dev[i], &simParams->F0_C_host[i], sizeof(double), cudaMemcpyHostToDevice);
+        }
         cudaMemcpy(&simParams->theta_i_dev[i], &simParams->theta_i_host[i], sizeof(double), cudaMemcpyHostToDevice);
 
         for (int j = 0; j < simDomain->numPhases; j++)
@@ -278,7 +341,10 @@ void moveParamsToGPU(domainInfo *simDomain, controls *simControls, simParameters
 
             for (int k = 0; k < simDomain->numComponents-1; k++)
             {
+                if (!simControls->GRAIN_GROWTH)
+                {
                 cudaMemcpy(&simParams->ceq_dev[(i*simDomain->numPhases + j)*(simDomain->numComponents-1) + k], &simParams->ceq_host[i][j][k], sizeof(double), cudaMemcpyHostToDevice);
+                }
                 cudaMemcpy(&simParams->cfill_dev[(i*simDomain->numPhases + j)*(simDomain->numComponents-1) + k], &simParams->cfill_host[i][j][k], sizeof(double), cudaMemcpyHostToDevice);
                 cudaMemcpy(&simParams->cguess_dev[(i*simDomain->numPhases + j)*(simDomain->numComponents-1) + k], &simParams->cguess_host[i][j][k], sizeof(double), cudaMemcpyHostToDevice);
             }
@@ -286,13 +352,19 @@ void moveParamsToGPU(domainInfo *simDomain, controls *simControls, simParameters
 
         for (int j = 0; j < simDomain->numComponents-1; j++)
         {
+            if (!simControls->GRAIN_GROWTH)
+            {
             cudaMemcpy(&simParams->F0_B_dev[i*(simDomain->numComponents-1) + j], &simParams->F0_B_host[i][j], sizeof(double), cudaMemcpyHostToDevice);
+            }
 
             for (int k = 0; k < simDomain->numComponents-1; k++)
             {
                 cudaMemcpy(&simParams->mobility_dev[(i*(simDomain->numComponents-1) + j)*(simDomain->numComponents-1) + k], &simParams->mobility_host[i][j][k], sizeof(double), cudaMemcpyHostToDevice);
                 cudaMemcpy(&simParams->diffusivity_dev[(i*(simDomain->numComponents-1) + j)*(simDomain->numComponents-1) + k], &simParams->diffusivity_host[i][j][k], sizeof(double), cudaMemcpyHostToDevice);
+                if (!simControls->GRAIN_GROWTH)
+                {
                 cudaMemcpy(&simParams->F0_A_dev[(i*(simDomain->numComponents-1) + j)*(simDomain->numComponents-1) + k], &simParams->F0_A_host[i][j][k], sizeof(double), cudaMemcpyHostToDevice);
+                }
             }
         }
     }

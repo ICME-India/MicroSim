@@ -80,7 +80,7 @@ int main(int argc, char *argv[])
         printf("MPI enabled\n");
 
     domainInfo      simDomain;              // Global mesh size and cell size
-    controls        simControls;            // Timestep, num. of iterations, etc.
+    controls        simControls = {0};            // Timestep, num. of iterations, etc.
     simParameters   simParams;              // All the simulation parameters and details
     fillParameters  simFill;                // Parameters for filling the domain
     subdomainInfo   subdomain;              // MPI subdomain info
@@ -166,7 +166,10 @@ int main(int argc, char *argv[])
     simControls.numworkers = size;
 
     // Initialize free energy, simulation parameters
-    calcFreeEnergyCoeffs(&simDomain, &simControls, &simParams);
+    if (!simControls.GRAIN_GROWTH)
+    {
+        calcFreeEnergyCoeffs(&simDomain, &simControls, &simParams);
+    }
     moveParamsToGPU(&simDomain, &simControls, &simParams);
 
     // Create subdirectories for every processor's share of the output
@@ -449,6 +452,8 @@ int main(int argc, char *argv[])
                          comm, MPI_STATUS_IGNORE);
         }
 
+        if (!simControls.GRAIN_GROWTH)
+        {
         for (i = 0; i < simDomain.numComponents-1; i++)
         {
             MPI_Sendrecv(compHost[i]+subdomain.shiftPointer, subdomain.shiftPointer, MPI_DOUBLE, subdomain.nbBack, 2,
@@ -458,6 +463,7 @@ int main(int argc, char *argv[])
             MPI_Sendrecv(compHost[i]+subdomain.numCompCells-2*subdomain.shiftPointer, subdomain.shiftPointer, MPI_DOUBLE, subdomain.nbFront, 3,
                          compHost[i], subdomain.shiftPointer, MPI_DOUBLE, subdomain.nbBack, 3,
                          comm, MPI_STATUS_IGNORE);
+        }
         }
 
         MPI_Barrier(comm);
@@ -469,10 +475,13 @@ int main(int argc, char *argv[])
                            simParams, subdomain,
                            gridSize, blockSize);
 
+    if (!simControls.GRAIN_GROWTH)
+    {
     applyBoundaryCondition(compDev, 2, simDomain.numComponents-1,
                            simDomain, simControls,
                            simParams, subdomain,
                            gridSize, blockSize);
+    }
 
 
     // Copy old field to new field
@@ -520,11 +529,14 @@ int main(int argc, char *argv[])
                                simParams, subdomain,
                                gridSize, blockSize);
 
+        if (!simControls.GRAIN_GROWTH)
+        {
         calcPhaseComp(phiDev, compDev,
                       phaseCompDev, muDev,
                       &simDomain, &simControls,
                       &simParams, &subdomain,
                       gridSize, blockSize);
+        }
 
         if (j == simControls.nsmooth)
         {
@@ -562,7 +574,7 @@ int main(int argc, char *argv[])
                        phiNewHost, compNewHost,
                        maxerr, maxVal, minVal,
                        simDomain, subdomain,
-                       gridSize, blockSize);
+                       gridSize, blockSize, simControls.GRAIN_GROWTH);
 
             checkCudaErrors(cudaMemcpy(maxerr_h, maxerr, sizeof(double)*(simDomain.numPhases+simDomain.numComponents-1), cudaMemcpyDeviceToHost));
             checkCudaErrors(cudaMemcpy(maxVal_h, maxVal, sizeof(double)*(simDomain.numPhases+simDomain.numComponents-1), cudaMemcpyDeviceToHost));
@@ -586,6 +598,8 @@ int main(int argc, char *argv[])
                 }
             }
 
+            if (!simControls.GRAIN_GROWTH)
+            {
             for (i = 0; i < simDomain.numComponents-1; i++)
             {
                 MPI_Reduce(maxerr_h+i, &ans1, 1, MPI_DOUBLE, MPI_MAX, MASTER, comm);
@@ -601,14 +615,18 @@ int main(int argc, char *argv[])
                     MPI_Abort(comm, 1);
                 }
             }
+            }
         }
 
         // Copy new field to old field
         for (i = 0; i < simDomain.numPhases; i++)
             cudaMemcpy(phiHost[i], phiNewHost[i], sizeof(double)*subdomain.numCompCells, cudaMemcpyDeviceToDevice);
 
+        if (!simControls.GRAIN_GROWTH)
+        {
         for (i = 0; i < simDomain.numComponents-1; i++)
             cudaMemcpy(compHost[i], compNewHost[i], sizeof(double)*subdomain.numCompCells, cudaMemcpyDeviceToDevice);
+        }
 
         /*
          *
@@ -668,6 +686,8 @@ int main(int argc, char *argv[])
                              comm, MPI_STATUS_IGNORE);
             }
 
+            if (!simControls.GRAIN_GROWTH)
+            {
             for (i = 0; i < simDomain.numComponents-1; i++)
             {
 
@@ -680,6 +700,7 @@ int main(int argc, char *argv[])
                              compHost[i], subdomain.shiftPointer, MPI_DOUBLE, subdomain.nbBack, 3,
                              comm, MPI_STATUS_IGNORE);
 
+            }
             }
 
             if (simControls.FUNCTION_F == 2)
@@ -702,10 +723,13 @@ int main(int argc, char *argv[])
                                simParams, subdomain,
                                gridSize, blockSize);
 
+        if (!simControls.GRAIN_GROWTH)
+        {
         applyBoundaryCondition(compDev, 2, simDomain.numComponents-1,
                                simDomain, simControls,
                                simParams, subdomain,
                                gridSize, blockSize);
+        }
 
         if (simControls.FUNCTION_F == 2)
         {
@@ -722,11 +746,14 @@ int main(int argc, char *argv[])
          *
          */
 
+        if (!simControls.GRAIN_GROWTH)
+        {
         calcPhaseComp(phiDev, compDev,
                       phaseCompDev, muDev,
                       &simDomain, &simControls,
                       &simParams, &subdomain,
                       gridSize, blockSize);
+        }
 
         resetArray(dfdphiDev, simDomain.numPhases, simDomain.DIMENSION, subdomain.sizeX, subdomain.sizeY, subdomain.sizeZ, gridSize, blockSize);
 
@@ -833,6 +860,8 @@ int main(int argc, char *argv[])
                                simParams, subdomain,
                                gridSize, blockSize);
 
+        if (!simControls.GRAIN_GROWTH)
+        {
         updateComposition(phiDev, compDev, phiNewDev, compNewDev,
                           phaseCompDev, muDev,
                           simDomain, simControls,
@@ -881,6 +910,8 @@ int main(int argc, char *argv[])
                                    simDomain, simControls,
                                    simParams, subdomain,
                                    gridSize, blockSize);
+        }
+
         }
 
     } //End solution timeloop

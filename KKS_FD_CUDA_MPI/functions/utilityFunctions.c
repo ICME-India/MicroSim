@@ -337,44 +337,101 @@ void populate_string_array(char **string, char *tmpstr, long size)
     }
 }
 
-void populate_thermodynamic_matrix(double ***Mat, char *tmpstr, long NUMCOMPONENTS)
+void populate_thermodynamic_matrix(
+    double ***Mat,
+    char *tmpstr,
+    long NUMCOMPONENTS,
+    long NUMPHASES)
 {
-    char **tmp;
-    char *str1, *str2, *token;
-    char *saveptr1, *saveptr2;
-
-    long i,j,k,l;
-    long len = (NUMCOMPONENTS-1) + 2;
-    long phase1, phase2;
-
-    tmp = (char**)malloc(sizeof(char*)*len);
-    for (i = 0; i < len; ++i)
+    if (Mat == NULL || tmpstr == NULL ||
+        NUMCOMPONENTS < 2 || NUMPHASES < 1)
     {
-        tmp[i] = (char*)malloc(sizeof(char)*10);
+        fprintf(stderr, "Invalid thermodynamic matrix parameters\n");
+        abort();
     }
-    for (i = 0, str1 = tmpstr; ; i++, str1 = NULL)
+
+    size_t length = strlen(tmpstr);
+
+    char *copy = (char *)malloc(length + 1);
+
+    if (copy == NULL)
     {
-        token = strtok_r(str1, "{,}", &saveptr1);
+        fprintf(stderr, "Matrix parser allocation failed\n");
+        abort();
+    }
+
+    memcpy(copy, tmpstr, length + 1);
+
+    char *saveptr = NULL;
+    char *token = strtok_r(
+        copy, "{}, \t\r\n", &saveptr
+    );
+
+    long phase[2];
+
+    for (int p = 0; p < 2; ++p)
+    {
         if (token == NULL)
-            break;
-        strcpy(tmp[i],token);
-    }
-    phase1 = atoi(tmp[0]);
-    phase2 = atoi(tmp[1]);
+        {
+            fprintf(stderr, "Missing matrix phase index\n");
+            abort();
+        }
 
-    l=1;
-    for (i=0; i < NUMCOMPONENTS-1; i++)
-    {
-        Mat[phase1][phase2][i] = atof(tmp[l+1]);
-        l++;
+        char *endptr = NULL;
+
+        phase[p] = strtol(token, &endptr, 10);
+
+        if (endptr == token || *endptr != '\0' ||
+            phase[p] < 0 || phase[p] >= NUMPHASES)
+        {
+            fprintf(stderr,
+                    "Invalid matrix phase index: %s\n",
+                    token);
+            abort();
+        }
+
+        token = strtok_r(
+            NULL, "{}, \t\r\n", &saveptr
+        );
     }
 
-    for (i = 0; i < len; ++i)
+    for (long k = 0; k < NUMCOMPONENTS - 1; ++k)
     {
-        free(tmp[i]);
+        if (token == NULL)
+        {
+            fprintf(stderr,
+                    "Missing matrix value at component %ld\n",
+                    k);
+            abort();
+        }
+
+        char *endptr = NULL;
+
+        double value = strtod(token, &endptr);
+
+        if (endptr == token || *endptr != '\0')
+        {
+            fprintf(stderr,
+                    "Invalid matrix value: %s\n",
+                    token);
+            abort();
+        }
+
+        Mat[phase[0]][phase[1]][k] = value;
+
+        token = strtok_r(
+            NULL, "{}, \t\r\n", &saveptr
+        );
     }
-    free(tmp);
-    tmp = NULL;
+
+    if (token != NULL)
+    {
+        fprintf(stderr,
+                "Too many thermodynamic matrix values\n");
+        abort();
+    }
+
+    free(copy);
 }
 
 void get_Rotation_Matrix(double **R, double theta, int axis) {

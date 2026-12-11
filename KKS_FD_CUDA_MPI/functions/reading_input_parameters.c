@@ -18,7 +18,7 @@ int readInput_MPI(domainInfo *simDomain, controls *simControls,
     char tempbuff[1000];
     char outfile[100];
     char tmpstr1[100];
-    char tmpstr2[100];
+    char tmpstr2[1000];
 
     sprintf(outfile, "%s.out", argv[1]);
     fp = fopen(outfile, "w");
@@ -36,7 +36,7 @@ int readInput_MPI(domainInfo *simDomain, controls *simControls,
 
     while (fgets(tempbuff,1000,fr))
     {
-        sscanf(tempbuff,"%100s = %100[^;];", tmpstr1, tmpstr2);
+        sscanf(tempbuff,"%99s = %999[^;];", tmpstr1, tmpstr2);
         if (tmpstr1[0] != '#')
         {
             if (strcmp(tmpstr1, "MESH_X") == 0)
@@ -307,7 +307,7 @@ int readInput_MPI(domainInfo *simDomain, controls *simControls,
             }
             else if (strcmp(tmpstr1, "ceq") == 0)
             {
-                populate_thermodynamic_matrix(simParams->ceq_host, tmpstr2, simDomain->numComponents);
+                populate_thermodynamic_matrix(simParams->ceq_host, tmpstr2, simDomain->numComponents, simDomain->numPhases);
                 for (long i = 0; i < simDomain->numPhases; i++)
                 {
                     for (long j = 0; j < simDomain->numPhases; j++)
@@ -321,7 +321,7 @@ int readInput_MPI(domainInfo *simDomain, controls *simControls,
             }
             else if (strcmp(tmpstr1, "cfill") == 0)
             {
-                populate_thermodynamic_matrix(simParams->cfill_host, tmpstr2, simDomain->numComponents);
+                populate_thermodynamic_matrix(simParams->cfill_host, tmpstr2, simDomain->numComponents, simDomain->numPhases);
                 for (long i = 0; i < simDomain->numPhases; i++)
                 {
                     for (long j = 0; j < simDomain->numPhases; j++)
@@ -335,7 +335,7 @@ int readInput_MPI(domainInfo *simDomain, controls *simControls,
             }
             else if (strcmp(tmpstr1, "c_guess") == 0)
             {
-                populate_thermodynamic_matrix(simParams->cguess_host, tmpstr2, simDomain->numComponents);
+                populate_thermodynamic_matrix(simParams->cguess_host, tmpstr2, simDomain->numComponents, simDomain->numPhases);
                 for (long i = 0; i < simDomain->numPhases; i++)
                 {
                     for (long j = 0; j < simDomain->numPhases; j++)
@@ -371,6 +371,12 @@ int readInput_MPI(domainInfo *simDomain, controls *simControls,
             {
                 simParams->Tfill = atof(tmpstr2);
                 fprintf(fp, "%s = %le\n", tmpstr1, simParams->Tfill);
+            }
+            else if (strcmp(tmpstr1, "GRAIN_GROWTH") == 0)
+            {
+                simControls->GRAIN_GROWTH = atoi(tmpstr2);
+                fprintf(fp, "%s = %d\n", tmpstr1,
+                        simControls->GRAIN_GROWTH);
             }
             else if ((strcmp(tmpstr1, "Function_F") == 0) && simDomain->numPhases > 1 && simDomain->numComponents-1 > 0)
             {
