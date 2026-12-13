@@ -101,20 +101,31 @@ void PRINT_BOUNDARY_CONDITIONS(FILE *fp, domainInfo *simDomain, controls *simCon
 
     int i, j;
 
-    key = (char**)malloc(sizeof(char*)*6);
-    for (i = 0; i < 6; ++i) {
-        key[i] = (char*)malloc(sizeof(char)*10);
+key = (char**)malloc(sizeof(char*) * 6);
+
+if (key == NULL) {
+    fprintf(stderr, "ERROR: Failed to allocate boundary key array.\n");
+    exit(EXIT_FAILURE);
+}
+
+for (i = 0; i < 6; ++i) {
+    key[i] = (char*)malloc(64);//Pushkar:Fixing string buffer overflow
+
+    if (key[i] == NULL) {
+        fprintf(stderr, "ERROR: Failed to allocate boundary key.\n");
+        exit(EXIT_FAILURE);
     }
+}
 
     char Scalars[4][20] = {"phi", "mu", "c", "T"};
 
-    for (j = 0; j < 3; j++) {
-        sprintf(key[0], "BOUNDARY_LEFT[%s]",   Scalars[j]);
-        sprintf(key[1], "BOUNDARY_RIGHT[%s]",  Scalars[j]);
-        sprintf(key[2], "BOUNDARY_FRONT[%s]",  Scalars[j]);
-        sprintf(key[3], "BOUNDARY_BACK[%s]",   Scalars[j]);
-        sprintf(key[4], "BOUNDARY_TOP[%s]",    Scalars[j]);
-        sprintf(key[5], "BOUNDARY_BOTTOM[%s]", Scalars[j]);
+    for (j = 0; j < 3; j++) {//Pushkar:Replaced spritf commands with snprintf
+        snprintf(key[0], 64, "BOUNDARY_LEFT[%s]",   Scalars[j]);
+        snprintf(key[1], 64, "BOUNDARY_RIGHT[%s]",  Scalars[j]);
+        snprintf(key[2], 64, "BOUNDARY_FRONT[%s]",  Scalars[j]);
+        snprintf(key[3], 64, "BOUNDARY_BACK[%s]",   Scalars[j]);
+        snprintf(key[4], 64, "BOUNDARY_TOP[%s]",    Scalars[j]);
+        snprintf(key[5], 64, "BOUNDARY_BOTTOM[%s]", Scalars[j]);
 
         var[0] = simControls->boundary[0][j].type;
         var[1] = simControls->boundary[1][j].type;
@@ -190,13 +201,42 @@ void read_boundary_conditions(domainInfo *simDomain, controls *simControls,
 
     fclose(fr);
 
-    strcpy(tmpstr2, argv[1]);
-    strcpy(tmpstr1,strtok(tmpstr2, "."));
-    sprintf(outfile, "%s.bd", tmpstr1);
+   /*
+ * Pushkar : Preserve the complete input filename and append ".bd".
+ *
+ * Example:
+ * ../Input_NiAlMo_20.in
+ *
+ * becomes:
+ * ../Input_NiAlMo_20.in.bd
+ */
+
+    int written = snprintf(
+        outfile,
+        sizeof(outfile),
+        "%s.bd",
+        argv[1]
+    );
+
+    if (written < 0 || (size_t)written >= sizeof(outfile)) {
+        fprintf(stderr,
+            "ERROR: Boundary output path exceeds buffer capacity.\n");
+        exit(EXIT_FAILURE);
+    }
 
     fp = fopen(outfile, "w");
 
-    PRINT_BOUNDARY_CONDITIONS(fp, simDomain, simControls, simParams);
+    if (fp == NULL) {
+        perror("ERROR: Cannot open boundary output file");
+        exit(EXIT_FAILURE);
+    }
+
+    PRINT_BOUNDARY_CONDITIONS(
+        fp,
+        simDomain,
+        simControls,
+        simParams
+    );
 
     fclose(fp);
 }

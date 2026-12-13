@@ -889,132 +889,181 @@ void fillDomain(domainInfo simDomain, subdomainInfo subdomain,
         
         
         
+
         else if (fill->fillType[i] == FILLVORONOI2D)
         {
-            long phaseStep = subdomain.numCompCells;
-            long x, y, gid, gid1;
-            long limit_x, limit_y;
-            int k, location, s;
-            int *FLAG;
-            double *n, *m,*l, minimum,size_min = fill->volFrac[i];
-            long *phase,NUMPOINTS_VORONOI = fill->shieldDist[i];
-            long xG, yG;     // Global coordinates
+            const long nseeds = fill->shieldDist[i];
+            const long nphases = simDomain.numPhases;
+            const long phaseStep = subdomain.numCompCells;
 
-            Cube = (cube*)malloc(sizeof(cube));
-            Cube->xS = fill->xS[i];
-            Cube->xE = fill->xE[i];
-            Cube->yS = fill->yS[i];
-            Cube->yE = fill->yE[i];
-            Cube->phase = simDomain.numPhases-1;
+            const long xmin = fill->xS[i];
+            const long xmax = fill->xE[i];
+            const long ymin = fill->yS[i];
+            const long ymax = fill->yE[i];
 
-            FLAG  = (int*)calloc(subdomain.numCompCells,sizeof(int));
-            n     = (double *)calloc(NUMPOINTS_VORONOI,sizeof(double));
-            m     = (double *)calloc(NUMPOINTS_VORONOI,sizeof(double));
-            l     = (double *)calloc(NUMPOINTS_VORONOI,sizeof(double));
-            phase = (long *)calloc(NUMPOINTS_VORONOI,sizeof(long));
-            long rand_x, rand_y;
-            int PHASE_FILLED=0;
-            limit_x =  subdomain.shiftPointer;
-            limit_y =  subdomain.shiftPointer;
-            //printf("xE_c-xS_c=%ld,yE_c-yS_c=%ld\n",(subdomain.xE_c-subdomain.xS_c),(subdomain.yE_c-subdomain.yS_c));
-            //printf("limit_x=%ld,limit_y=%ld,size=%ld\n",limit_x,limit_y,subdomain.size);
-            unsigned int dummy = 0,dummy1=0,dummy3=0,dummy4 = 0;
-            for(k=0;k<NUMPOINTS_VORONOI;k++){
-                while (PHASE_FILLED!=1) {
-                    //Randomly generate x and y coordinated in each of subdomain with local index limits
-                    rand_x = (long)(subdomain.xS_r+drand48()*limit_x);
-                    rand_y = (long)(subdomain.yS_r+drand48()*limit_y);
-                    //gid = (subdomain.xS + rand_x - subdomain.xS_r)*subdomain.shiftPointer + (subdomain.yS + rand_y - subdomain.yS_r);//Pushkar:Global ID in each subdomain
-                    gid = rand_x*subdomain.shiftPointer + rand_y;//Pushkar:Local ID in each subdomain
-                    //printf("rand_x=%ld,rand_y=%ld\n",rand_x,rand_y);
-                    //printf("gid=%ld,\n",gid);
-                    //printf("gid1=%ld,\n",lid);
-                    if (FLAG[gid]!=1) {
-                        //Global voronoi centres
-                        //n[k] = (double)(subdomain.xS + rand_x - subdomain.xS_r);
-                        //m[k] = (double)(subdomain.yS + rand_y - subdomain.yS_r);
-                        n[k] = (double)rand_x;
-                        m[k] = (double)rand_y;
-                        //printf("n=%f,m=%f\n",n[k],m[k]);
-                        //printf("xS=%ld,yS=%ld\n",subdomain.xS,subdomain.yS);
-                        for(x = subdomain.xS_r;x <= subdomain.xE_r;x++) {
-                            for (y = subdomain.yS_r; y <= subdomain.yE_r; y++) {
-                                    // Computing global coordinates
-                                    xG = subdomain.xS + x - subdomain.xS_r;
-                                    yG = subdomain.yS + y - subdomain.yS_r;
-                                    if(dummy3<1){//As expected we get 2 different coordinates in 2 subdomains with NPROCS=2
-                                        printf("xG=%ld,yG=%ld\n",xG,yG);
-                                        dummy3++;     
-                                    }
-                                    if ((m[k]-(double)yG)*(m[k]-(double)yG) + (n[k]-(double)xG)*(n[k]-(double)xG) <= size_min*size_min) {
-                                        //gid1 =(subdomain.xS + rand_x - subdomain.xS_r)*subdomain.shiftPointer + (subdomain.yS + rand_y - subdomain.yS_r);
-                                        gid1 = rand_x*subdomain.shiftPointer + rand_y;//Pushkar:Local ID in each subdomain
-                                        FLAG[gid1] = 1;
-                                    }
-                                }
-                            }
-                        PHASE_FILLED=1;
-                    }
-                }
-                PHASE_FILLED=0;
-            }
-            //printf("ShiftPointer=%ld\n",subdomain.shiftPointer);
-            //printf("nCompCells=%ld\n",subdomain.numCompCells);
-            for(unsigned int z=0 ; z< subdomain.numCompCells;z++){
-                if(FLAG[z]==1)
-                    dummy4++;
-            }
-            printf("Flag_count=%u\n",dummy4);
-            printf("rank=%ld,numCompCells=%ld\n",subdomain.rank,subdomain.numCompCells);
-            for(k=0;k<NUMPOINTS_VORONOI;k++) {
-                phase[k] = lrand48()%(simDomain.numPhases-1);//06072025:Instead of all phases I need to select phase from a list of phase indices
-                //printf("phase[k]=%ld\n",phase[k]);
-            }
-            for (x = subdomain.xS_r; x <= subdomain.xE_r; x++)
+            const double minSpacing = fill->volFrac[i];
+
+            if (simDomain.DIMENSION != 2 ||
+                nphases < 2 ||
+                nseeds <= 0 ||
+                xmin < 0 || ymin < 0 ||
+                xmax > simDomain.MESH_X ||
+                ymax > simDomain.MESH_Y ||
+                xmin >= xmax || ymin >= ymax ||
+                minSpacing < 0.0)
             {
-                for (y = subdomain.yS_r; y <= subdomain.yE_r; y++)
+                fprintf(stderr,
+                        "Invalid FILLVORONOI2D parameters\n");
+                MPI_Abort(MPI_COMM_WORLD, 1);
+            }
+
+            double *seedX = (double*)malloc(
+                sizeof(double) * nseeds
+            );
+
+            double *seedY = (double*)malloc(
+                sizeof(double) * nseeds
+            );
+
+            long *seedPhase = (long*)malloc(
+                sizeof(long) * nseeds
+            );
+
+            if (!seedX || !seedY || !seedPhase)
+            {
+                fprintf(stderr,
+                        "Voronoi seed allocation failed\n");
+                MPI_Abort(MPI_COMM_WORLD, 1);
+            }
+
+            /*
+             * Each rank generates exactly the same global seeds.
+             * No communication is required.
+             */
+            srand48(12345L);
+
+            for (long s = 0; s < nseeds; ++s)
+            {
+                int accepted = 0;
+
+                for (long attempt = 0;
+                     attempt < 100000; ++attempt)
                 {
-                    //gid = (subdomain.xS + rand_x - subdomain.xS_r)*subdomain.shiftPointer + (subdomain.yS + rand_y - subdomain.yS_r);//Pushkar:Local ID in each subdomain
-                    // Computing global coordinates
-                    xG = subdomain.xS + x - subdomain.xS_r;
-                    yG = subdomain.yS + y - subdomain.yS_r;
-                    gid = xG*subdomain.shiftPointer + yG;//Pushkar:Local ID in each subdomain
-                    // Computing global coordinates
-                    //xG = subdomain.xS + x - subdomain.xS_r;
-                    //yG = subdomain.yS + y - subdomain.yS_r;
-                    for(k=0; k<NUMPOINTS_VORONOI; k++) {
-                        l[k] = (n[k]-(double)xG)*(n[k]-(double)xG) + (m[k]-(double)yG)*(m[k]-(double)yG);
-                    }
-                    minimum  = l[0];
-                    location = 0;
-                    for(k=0;k<NUMPOINTS_VORONOI;k++) {
-                        if(l[k]<minimum) {
-                            minimum  = l[k];
-                            location = phase[k];
+                    const double sx =
+                        xmin + drand48() * (xmax - xmin);
+
+                    const double sy =
+                        ymin + drand48() * (ymax - ymin);
+
+                    accepted = 1;
+
+                    for (long q = 0; q < s; ++q)
+                    {
+                        const double dx = sx - seedX[q];
+                        const double dy = sy - seedY[q];
+
+                        if (dx*dx + dy*dy <
+                            minSpacing*minSpacing)
+                        {
+                            accepted = 0;
+                            break;
                         }
                     }
 
-                    for (s = 0; s < simDomain.numPhases-1; s++)
+                    if (accepted)
                     {
-                        if (location == s){
-                            phi[s*phaseStep + gid] = 1.0;
+                        seedX[s] = sx;
+                        seedY[s] = sy;
+
+                        seedPhase[s] =
+                            lrand48() % (nphases - 1);
+
+                        break;
+                    }
+                }
+
+                if (!accepted)
+                {
+                    fprintf(stderr,
+                            "Voronoi seed placement failed\n");
+                    MPI_Abort(MPI_COMM_WORLD, 1);
+                }
+            }
+
+            /*
+             * Initialize only physical cells.
+             * Ghost cells are handled by the existing
+             * boundary and MPI exchange routines.
+             */
+            for (long x = subdomain.xS_r;
+                 x < subdomain.xE_r; ++x)
+            {
+                for (long y = subdomain.yS_r;
+                     y < subdomain.yE_r; ++y)
+                {
+                    const long xG =
+                        subdomain.xS + x - subdomain.xS_r;
+
+                    const long yG =
+                        subdomain.yS + y - subdomain.yS_r;
+
+                    long nearest = 0;
+                    double minimum = 0.0;
+
+                    for (long s = 0; s < nseeds; ++s)
+                    {
+                        const double dx = xG - seedX[s];
+                        const double dy = yG - seedY[s];
+
+                        const double d2 = dx*dx + dy*dy;
+
+                        if (s == 0 || d2 < minimum)
+                        {
+                            minimum = d2;
+                            nearest = s;
                         }
-                        else
-                            phi[s*phaseStep + gid] = 0.0;
+                    }
+
+                    for (long z = subdomain.zS_r;
+                         z < subdomain.zE_r; ++z)
+                    {
+                        const long index =
+                            x*subdomain.xStep +
+                            y*subdomain.yStep + z;
+
+                        if (index < 0 ||
+                            index >= phaseStep)
+                        {
+                            fprintf(stderr,
+                                    "Invalid local Voronoi index\n");
+                            MPI_Abort(MPI_COMM_WORLD, 1);
+                        }
+
+                        for (long p = 0;
+                             p < nphases; ++p)
+                        {
+                            phi[p*phaseStep + index] =
+                                (p == seedPhase[nearest])
+                                ? 1.0 : 0.0;
+                        }
                     }
                 }
             }
-            fillCube(phi, *Cube, simDomain, subdomain);
-            //Ensuring Boundary Layer is not initialized with matrix phase un
-            free(Cube);
-            free(FLAG);
-            free(n);
-            free(m);
-            free(l);
-            free(phase);
+
+            if (subdomain.rank == 0)
+            {
+                printf(
+                    "[PASS] Voronoi initialized: "
+                    "%ld seeds, %ld phase fields\n",
+                    nseeds, nphases
+                );
+            }
+
+            free(seedX);
+            free(seedY);
+            free(seedPhase);
         }
-        
-        /////////////////////////////////////////////////////////////////////////////
+
         else if (fill->fillType[i] == FILLCYLINDERRANDOMNEXLP)
         {
             double volParticle = (double)(fill->radius[i]*fill->radius[i])*M_PI;

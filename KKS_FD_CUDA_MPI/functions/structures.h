@@ -69,6 +69,7 @@ typedef struct controls
 
     // Type of free-energy
     long FUNCTION_F;
+    int GRAIN_GROWTH;
 
     // MPMC or binary
     long multiphase;
